@@ -56,7 +56,6 @@ Mesh::Mesh(const MeshData& mesh) : num_triangles(mesh.indices.size()) {
   glBindVertexArray(vao);
 
   auto vbo_data = mesh.gen_vbo_data();
-  LOG(num_triangles, ' ',vbo_data.size());
   glCreateBuffers(1, &vbo);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferData(GL_ARRAY_BUFFER, vbo_data.byte_size(), vbo_data.data(),

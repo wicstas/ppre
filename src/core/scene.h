@@ -8,10 +8,10 @@ struct Camera {
   mat4 get_view_matrix() const {
     return inverse(look_at(position, position + get_direction()));
   }
-  mat4 get_projection_matrix() {
-    auto fov_adjust = 1 / psl::tan(fov / 2);
-    auto x = vec4(fov_adjust / aspect_ratio, 0, 0, 0);
-    auto y = vec4(0, fov_adjust, 0, 0);
+  mat4 get_projection_matrix() const {
+    auto scale = 1 / psl::tan(fov / 2);
+    auto x = vec4(scale / aspect_ratio, 0, 0, 0);
+    auto y = vec4(0, scale, 0, 0);
     auto z = vec4(0, 0, 1, -2 * znear);
     auto w = vec4(0, 0, 1, 0);
     return transpose(mat4(x, y, z, w));
@@ -21,6 +21,7 @@ struct Camera {
             psl::cos(yaw) * psl::cos(pitch)};
   }
   vec3 get_pitch_axis() const { return {psl::cos(yaw), 0, -psl::sin(yaw)}; }
+  vec2 fov_scale() const { return vec2(psl::tan(fov / 2) * aspect_ratio, psl::tan(fov / 2)); }
 
   vec3 position;
   float yaw = 0;    // -pi -- pi
@@ -48,6 +49,7 @@ struct Mesh {
   // Mesh(Mesh&& rhs) : ebo(psl::exchange(rhs.ebo, 0)) {}
 
   void draw() {
+    glBindVertexArray(vao);
     glDrawElements(GL_TRIANGLES, num_triangles * 3, GL_UNSIGNED_INT, nullptr);
   }
 

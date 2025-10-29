@@ -1,6 +1,8 @@
 #include <core/opengl.h>
 #include <core/fileio.h>
 
+#include <psl/set.h>
+
 namespace pine {
 
 GLWindow::GLWindow(vec2i size, psl::string title) : size(size) {
@@ -121,40 +123,35 @@ GLProgram::GLProgram(psl::string_view vs_path, psl::string_view fs_path)
     : GLProgram(GLShader(GLShader::Vertex, read_string_file(vs_path)),
                 GLShader(GLShader::Fragment, read_string_file(fs_path))) {}
 
-void GLProgram::set_uniform(const char* name, int value) const {
+int GLProgram::get_location(const char* name) const {
+  static psl::set<const char*> cache;
   auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniform1i(loc, value);
+  if (loc == -1 && !cache.contains(name)) {
+    cache.insert(name);
+    WARNING("GLProgram: uniform `", name, "` not found");
+  }
+  return loc;
+}
+void GLProgram::set_uniform(const char* name, int value) const {
+  glUniform1i(get_location(name), value);
 }
 void GLProgram::set_uniform(const char* name, float value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniform1f(loc, value);
+  glUniform1f(get_location(name), value);
 }
 void GLProgram::set_uniform(const char* name, vec2 value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniform2f(loc, value[0], value[1]);
+  glUniform2f(get_location(name), value[0], value[1]);
 }
 void GLProgram::set_uniform(const char* name, vec2i value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniform2i(loc, value[0], value[1]);
+  glUniform2i(get_location(name), value[0], value[1]);
 }
 void GLProgram::set_uniform(const char* name, vec3 value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniform3f(loc, value[0], value[1], value[2]);
+  glUniform3f(get_location(name), value[0], value[1], value[2]);
 }
 void GLProgram::set_uniform(const char* name, mat4 value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniformMatrix4fv(loc, 1, false, &value[0][0]);
+  glUniformMatrix4fv(get_location(name), 1, false, &value[0][0]);
 }
 void GLProgram::set_uniform(const char* name, mat3 value) const {
-  auto loc = glGetUniformLocation(program, name);
-  if (loc == -1) WARNING("GLProgram: uniform `", name, "` not found");
-  glUniformMatrix3fv(loc, 1, false, &value[0][0]);
+  glUniformMatrix3fv(get_location(name), 1, false, &value[0][0]);
 }
 
 VAO::VAO(psl::span<const float> data, int index, int attrib_size) {
@@ -171,6 +168,51 @@ VAO::VAO(psl::span<const float> data, int index, int attrib_size) {
 VAO::~VAO() {
   glDeleteBuffers(1, &vbo);
   glDeleteVertexArrays(1, &vao);
+}
+
+GLuint create_texture(vec2i size, int index, GLenum internal_type,
+                      GLenum format, GLenum base_type) {
+  GLuint texture;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glTexImage2D(GL_TEXTURE_2D, 0, internal_type, size.x, size.y, 0, format,
+               base_type, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glActiveTexture(GL_TEXTURE0 + index);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  return texture;
+}
+
+Texture::Texture(vec2i size, int index, GLenum internal_type, GLenum format,
+                 GLenum base_type)
+    : size(size),
+      index(index),
+      internal_type(internal_type),
+      format(format),
+      base_type(base_type),
+      texture(create_texture(size, index, internal_type, format, base_type)) {}
+
+void Texture::bind_to_image_unit(int location) {
+  glActiveTexture(GL_TEXTURE0 + index);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glBindImageTexture(location, texture, 0, false, 0, GL_READ_WRITE,
+                     internal_type);
+}
+
+void FBO::attach(GLenum attachment_type, const Texture& texture) {
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, attachment_type, GL_TEXTURE_2D,
+                         texture.texture, 0);
+  if (attachment_type >= GL_COLOR_ATTACHMENT0 &&
+      attachment_type <= GL_COLOR_ATTACHMENT31)
+    attachments.push_back(attachment_type);
+}
+void FBO::finalize() {
+  CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  glDrawBuffers(attachments.size(), &attachments[0]);
 }
 
 }  // namespace pine
